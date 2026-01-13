@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAB 1: Implementing OIDC-based Single Sign-On for a Simple Web Application Using Auth0</title>
+    <style>
+        :root {
+            --cyber-blue: #02458a;
+            --dark-bg: #0a0a1a;
+            --text-white: #e8e8ff;
+            --code-bg: #1a1a2e;
+            --border: #02458a;
+        }
+        body {
+            background: var(--dark-bg);
+            color: var(--text-white);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+        }
+        h1, h2, h3 {
+            color: var(--cyber-blue);
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 10px;
+        }
+        h1 {
+            font-size: 2.2em;
+            text-align: center;
+        }
+        h2 {
+            font-size: 1.8em;
+            margin-top: 40px;
+        }
+        h3 {
+            font-size: 1.4em;
+            margin-top: 30px;
+        }
+        pre {
+            background: var(--code-bg);
+            padding: 15px;
+            border-radius: 8px;
+            overflow-x: auto;
+            border: 1px solid var(--border);
+        }
+        code {
+            font-family: 'Courier New', Courier, monospace;
+        }
+        a {
+            color: var(--cyber-blue);
+            text-decoration: underline;
+        }
+        ul, ol {
+            margin-left: 20px;
+        }
+        .phase {
+            background: rgba(2, 69, 138, 0.1);
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+        .tag {
+            display: inline-block;
+            background: var(--cyber-blue);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 0.9em;
+            margin-right: 10px;
+        }
+        .warning {
+            background: #330000;
+            border-left: 5px solid #ff4444;
+            padding: 10px;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+
+<h1>LAB 1: Implementing OIDC-based Single Sign-On for a Simple Web Application Using Auth0</h1>
+
+<h2>Part 1: The Blueprint</h2>
+
+<h3>What are we building?</h3>
+<p>In this beginner lab, we will set up a basic OpenID Connect (OIDC) based Single Sign-On (SSO) system for a simple Node.js web application. We will use Auth0 as the identity provider (IdP) to handle user authentication, and integrate it with a locally hosted Express.js application that requires login to access protected routes. The lab includes creating an Auth0 tenant, registering the application, configuring OIDC flows, and verifying authentication with token validation.</p>
+
+<h3>Outcome (real world problem solved)</h3>
+<p>This lab addresses the common operational pain of managing user credentials separately for each application in an enterprise, which leads to credential sprawl, weak passwords, and increased phishing risks. By centralizing authentication via SSO, we enable secure, unified login across apps, enforce multi-factor authentication (MFA), and reduce administrative overhead for user provisioning and deprovisioning.</p>
+
+<h3>Context (modern Enterprise Cloud environment)</h3>
+<p>In a modern cloud-native enterprise, SSO is foundational to Zero Trust architecture, ensuring users are authenticated once and granted access based on identity claims without storing credentials in each app. This aligns with compliance standards like SOC 2 (requiring centralized access controls) and ISO 27001 (mandating identity management). It supports remote workforces by federating with enterprise IdPs like Azure AD or Okta, and handles scenarios like SaaS integration or third-party access by minimizing trust in individual apps. Design choices here emphasize least privilege (e.g., scoped OIDC claims) and auditability (e.g., Auth0 logs), scalable to multi-app environments.</p>
+
+<h2>Part 2: Preparation</h2>
+
+<h3>Prerequisite knowledge</h3>
+<ul>
+    <li><strong>OIDC (OpenID Connect)</strong>: An identity layer on top of OAuth 2.0 that provides authentication, issuing ID tokens with user claims like email and name; in this lab, it's used to verify user identity without the app handling passwords.</li>
+    <li><strong>OAuth 2.0</strong>: An authorization framework for granting limited access to resources; here, we use the authorization code flow with PKCE for secure token exchange between the app and IdP.</li>
+    <li><strong>Principle of least privilege</strong>: Granting only the minimum permissions needed; applied by scoping OIDC tokens to specific claims and avoiding broad access in app configurations.</li>
+    <li><strong>Single Sign-On (SSO)</strong>: Allowing users to log in once for multiple apps; this lab demonstrates IdP-centric SSO to centralize control.</li>
+    <li><strong>Token types</strong>: ID tokens for authentication (containing user info) vs. access tokens for authorization; we'll focus on ID tokens for user sessions.</li>
+</ul>
+
+<h3>Lab requirements</h3>
+<ul>
+    <li><strong>Operating System</strong>: Ubuntu 22.04 LTS running in a local Virtual Machine (e.g., via VirtualBox or VMware) with at least 2 vCPU, 4 GB RAM, and 20 GB disk space. Alternatively, macOS Ventura 13.x or later on the local machine, but all commands will assume Ubuntu for consistency.</li>
+    <li><strong>Node.js</strong>: Version 18.x LTS; we'll install it explicitly.</li>
+    <li><strong>npm</strong>: Included with Node.js, version 8.x or higher.</li>
+    <li><strong>Web Browser</strong>: Latest Chrome or Firefox for testing and Auth0 console access.</li>
+    <li><strong>Auth0 Account</strong>: A free Auth0 tenant; sign up at <a href="https://auth0.com/signup">https://auth0.com/signup</a> if not already done. No credit card required; ensure you have admin access to create applications and users.</li>
+    <li><strong>Network Assumptions</strong>: Local machine must have internet access for npm installs and Auth0 API calls. No public DNS required; we'll use localhost for the app. Time synchronization is assumed via NTP (default on Ubuntu); verify with <code>timedatectl status</code>.</li>
+    <li><strong>Tools</strong>: Git version 2.x for cloning repos; curl for verification.</li>
+</ul>
+
+<h2>Part 3: Step by step execution</h2>
+
+<div class="phase">
+<h3>Phase 1: Environment setup and tooling installation</h3>
+
+<ol>
+    <li>Start a fresh Ubuntu 22.04 LTS VM or use your local Ubuntu machine. Ensure it's updated.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>sudo apt update && sudo apt upgrade -y</code></pre>
+        Expected output: Packages updated without errors.
+    </li>
+    <li>Install Node.js 18.x and npm.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -  # Add NodeSource repo
+sudo apt install -y nodejs  # Install Node.js and npm
+node --version  # Verify: should output v18.x.x
+npm --version   # Verify: should output 8.x.x or higher</code></pre>
+    </li>
+    <li>Install Git if not present.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>sudo apt install -y git
+git --version  # Verify: should output git version 2.x.x</code></pre>
+    </li>
+</ol>
+
+<h4>Verification after Phase 1</h4>
+<span class="tag">LOCAL</span>
+<pre><code>node --version && npm --version && git --version</code></pre>
+<p>Interpret: Success if versions match requirements. Failure if commands not found (e.g., "command not found" error indicates installation issue; retry apt install).</p>
+
+<h4>Troubleshooting and gotchas</h4>
+<ul>
+    <li>NodeSource script fails due to network; error: "curl: (7) Failed to connect". Fix: Check internet connectivity with <code>ping google.com</code>; retry.</li>
+    <li>Apt conflicts from prior Node.js installs; error: "E: Unable to locate package nodejs". Fix: Remove old sources with <code>sudo rm /etc/apt/sources.list.d/nodesource.list</code>; rerun setup.</li>
+    <li>VM resource exhaustion; error: "Out of memory". Fix: Increase VM RAM to 4 GB via hypervisor settings.</li>
+    <li>Time skew; if later token errors occur, check <code>timedatectl status</code> shows "NTP enabled: yes".</li>
+    <li>Sudo password prompt; ensure user has sudo access (default on fresh Ubuntu).</li>
+</ul>
+</div>
+
+<div class="phase">
+<h3>Phase 2: Identity provider configuration (Auth0)</h3>
+
+<ol>
+    <li>Sign up or log in to Auth0 at <a href="https://auth0.com">https://auth0.com</a>. Create a new tenant if needed via the dashboard (top-right menu > Create Tenant). Name it "lab1-tenant". Note your domain (e.g., dev-abc123.us.auth0.com).</li>
+    <li>In the Auth0 dashboard, navigate to Applications > Applications > Create Application. Select "Regular Web Applications", name it "Lab1 App", and create.</li>
+    <li>In the application settings, note the <strong>Client ID</strong>, <strong>Client Secret</strong>, and <strong>Domain</strong>. Set Allowed Callback URLs to "http://localhost:3000/callback". Set Allowed Logout URLs to "http://localhost:3000". Save changes.</li>
+    <li>Create a test user. Navigate to User Management > Users > Create User. Use email/password authentication, e.g., email: testuser@lab1.com, password: StrongPass123!.</li>
+</ol>
+
+<h4>Verification after Phase 2</h4>
+<p>In browser, go to your Auth0 domain's universal login page: https://{your-domain}/authorize?client_id={your-client-id}&response_type=code&redirect_uri=http://localhost:3000/callback&scope=openid%20profile%20email&state=state. It should show a login form. Do not log in yet.</p>
+<p>Interpret: Success if form loads without "invalid client" errors. Failure if 400/401; check Client ID and domain.</p>
+
+<h4>Troubleshooting and gotchas</h4>
+<ul>
+    <li>Invalid redirect URI; error: "invalid_redirect_uri". Fix: Revisit application settings and ensure exact match to "http://localhost:3000/callback".</li>
+    <li>Client secret exposure; never commit to git. Fix: Use environment variables as shown later.</li>
+    <li>Tenant region mismatch; if EU tenant, domain ends in .eu.auth0.com. Fix: Confirm in dashboard.</li>
+    <li>User creation fails due to email verification; error: "user not verified". Fix: In tenant settings > User Management > Database > disable email verification for lab.</li>
+    <li>Rate limiting; error: "too many requests". Fix: Wait 1 minute or use a different IP.</li>
+</ul>
+</div>
+
+<div class="phase">
+<h3>Phase 3: Application or workload configuration</h3>
+
+<ol>
+    <li>Create project directory.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>mkdir lab1-app && cd lab1-app
+npm init -y  # Initialize package.json
+npm install express express-openid-connect dotenv  # Install dependencies</code></pre>
+    </li>
+    <li>Create .env file with Auth0 details.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>touch .env</code></pre>
+        Edit .env with:
+        <pre><code>AUTH0_CLIENT_ID=your-client-id
+AUTH0_CLIENT_SECRET=your-client-secret
+AUTH0_ISSUER_BASE_URL=https://your-domain
+APP_BASE_URL=http://localhost:3000</code></pre>
+    </li>
+    <li>Create app.js<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>// app.js
+require('dotenv').config();
+const express = require('express');
+const { auth, requiresAuth } = require('express-openid-connect');
+
+const app = express();
+
+const config = {
+  authRequired: false,
+  auth0Logout: true,
+  secret: process.env.AUTH0_CLIENT_SECRET,
+  baseURL: process.env.APP_BASE_URL,
+  clientID: process.env.AUTH0_CLIENT_ID,
+  issuerBaseURL: process.env.AUTH0_ISSUER_BASE_URL
+};
+
+app.use(auth(config));
+
+app.get('/', (req, res) => {
+  res.send(req.oidc.isAuthenticated() ? 'Logged in' : 'Logged out');
+});
+
+app.get('/profile', requiresAuth(), (req, res) => {
+  res.send(JSON.stringify(req.oidc.user));
+});
+
+app.listen(3000, () => console.log('App listening on port 3000'));</code></pre>
+    </li>
+</ol>
+
+<h4>Verification after Phase 3</h4>
+<span class="tag">LOCAL</span>
+<pre><code>node app.js</code></pre>
+<p>In browser, visit http://localhost:3000. Expected: "Logged out". Visit http://localhost:3000/profile; redirects to Auth0 login.</p>
+</div>
+
+<div class="phase">
+<h3>Phase 4: Testing the authentication flow</h3>
+<ol>
+    <li>Start the app if not running.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>node app.js</code></pre>
+    </li>
+    <li>In browser: http://localhost:3000/profile. Log in with testuser@lab1.com / StrongPass123!. Should redirect back and show user JSON.</li>
+</ol>
+
+<h4>Verification</h4>
+<p>In Auth0 dashboard > Monitoring > Logs, search for "Successful login".</p>
+</div>
+
+<div class="phase">
+<h3>Phase 5: Policy hardening (Optional for beginners)</h3>
+<p>Enforce MFA in Auth0: Security > Multifactor Auth > Enable Email or Guardian.</p>
+<p>Relogin and complete MFA setup when prompted.</p>
+</div>
+
+<div class="phase">
+<h3>Phase 6: Testing, validation, and audit trail verification</h3>
+<p>Full flow: Logout at http://localhost:3000/logout, then relogin to /profile.</p>
+<p>Check Auth0 logs for successful events.</p>
+</div>
+
+<h2>Part 4: Completion and wrap up</h2>
+
+<h3>Cleanup</h3>
+<ol>
+    <li>Stop the app: Ctrl+C in terminal.</li>
+    <li>Remove local files.<br>
+        <span class="tag">LOCAL</span>
+        <pre><code>cd .. && rm -rf lab1-app</code></pre>
+    </li>
+    <li>In Auth0 dashboard, delete the application, test user, and tenant if desired.</li>
+</ol>
+
+<h3>Educational wrap up</h3>
+<p>Through this lab, you designed and implemented OIDC-based SSO for a web application using Auth0, enforcing authentication without local credentials, integrated claims for basic authorization, and verified flows with audit logs. This builds skills in centralizing identity to reduce risks in enterprise environments.</p>
+
+<h4>Technical interview questions</h4>
+<ol>
+    <li>How does OIDC differ from OAuth 2.0, and why use it for SSO in this lab?</li>
+    <li>What are the security risks of using HTTP instead of HTTPS for the callback URI, and how would you mitigate in production?</li>
+    <li>How could you extend this to JIT access, such as time-bound sessions?</li>
+    <li>Explain the trade-offs of RBAC vs ABAC in claim validation.</li>
+    <li>How would you federate this setup with an enterprise IdP like Azure AD?</li>
+</ol>
+
+<p><strong>To save this guide:</strong> Copy all content above, paste into a text editor, and save as <code>lab1.html</code>. Open in any browser.</p>
+
+</body>
+</html>
